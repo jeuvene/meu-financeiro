@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Financeiro">
+<meta name="theme-color" content="#6D28D9">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="stylesheet" href="./style.css">
+<title>Meu Financeiro</title>
+</head>
+<body>
+<div class="ios-status-bar-cover"></div>
+<header>
+  <div class="titulo">
+    <span></span>
+    <h1>Extrato</h1>
+    <span class="pill"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg><span id="sequencia"></span></span>
+  </div>
+  <div class="mes">
+    <button id="mesAnterior" aria-label="Mês anterior">‹</button>
+    <span id="mesTitulo"></span>
+    <button id="mesProximo" aria-label="Próximo mês">›</button>
+  </div>
+  <input id="busca" type="search" placeholder="Buscar lançamento...">
+</header>
+<div id="instalar" hidden></div>
+<main>
+  <div class="card hero">
+    <small>Saldo livre do mês</small>
+    <strong id="saldo"></strong>
+    <div class="barra"><i id="progresso"></i></div>
+    <p id="status"></p>
+  </div>
+  <div class="resumo">
+    <button class="card" id="cardGanhos">
+      <small><svg class="seta pos" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Ganhos do mês</small>
+      <strong id="receitas" class="pos"></strong>
+    </button>
+    <button class="card" id="cardGastos">
+      <small><svg class="seta neg" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>Gastos do mês</small>
+      <strong id="despesas" class="neg"></strong>
+    </button>
+  </div>
+  <div id="lista"></div>
+</main>
+
+<div id="toast"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12.5l3 3 5-6"/></svg><span id="toastTxt"></span></div>
+<div id="confetes"></div>
+
+<nav>
+  <button id="abrirBackup"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Backup</button>
+  <button id="novo" aria-label="Novo lançamento"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button id="compartilhar"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 13v8h14v-8"/></svg>WhatsApp</button>
+</nav>
+
+<dialog id="form">
+  <form method="dialog" id="formTransacao">
+    <section class="etapa" data-etapa="1">
+      <h3>O que você quer lançar?</h3>
+      <div class="tipos">
+        <button type="button" data-tipo="despesa" class="despesa"><svg viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>Despesa</button>
+        <button type="button" data-tipo="receita" class="receita"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Receita</button>
+      </div>
+      <button type="button" id="cancelar" class="sec cheio">Cancelar</button>
+    </section>
+    <section class="etapa" data-etapa="2" hidden>
+      <div class="topo"><button type="button" class="voltar" data-para="1"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>Voltar</button><b id="tituloEtapa2"></b></div>
+      <div id="grade" class="grade"></div>
+    </section>
+    <section class="etapa" data-etapa="3" hidden>
+      <div class="topo"><button type="button" class="voltar" data-para="2"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>Voltar</button><span id="badge" class="badge"></span></div>
+      <input name="valor" id="valor" class="valor" inputmode="numeric" autocomplete="off" value="R$ 0,00">
+      <div class="rotulo">Forma</div>
+      <div id="formas" class="chips"></div>
+      <label class="campo">Descrição (opcional)<input name="descricao" placeholder="Ex: Encomenda tapete, Mercado..."></label>
+      <label class="campo">Data<input name="data" type="date" required></label>
+      <label class="anexo"><svg viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg><span id="anexoTxt">Anexar comprovante</span><input type="file" id="comprovante" accept="image/*" hidden></label>
+      <button type="submit" class="salvar">Salvar Lançamento</button>
+    </section>
+  </form>
+</dialog>
+
+<dialog id="backup">
+  <div class="acoes col">
+    <button id="exportar" class="pri">Exportar backup</button>
+    <label class="botao sec">Importar backup<input id="importar" type="file" accept="application/json" hidden></label>
+    <button id="fecharBackup" class="sec">Fechar</button>
+  </div>
+</dialog>
+<dialog id="detalhe"><div id="detalheCorpo"></div></dialog>
+<dialog id="resumoCat"><div id="resumoCorpo"></div></dialog>
+<dialog id="tela"><img id="telaImg" alt="Comprovante"></dialog>
+<script src="./app.js"></script>
+</body>
+</html>
