@@ -164,6 +164,7 @@ function render() {
   contar($('saldo'), receitas - despesas);
   $('saldo').className = receitas >= despesas ? '' : 'neg';
   const mantido = receitas ? Math.max(0, Math.round(((receitas - despesas) / receitas) * 100)) : 0;
+  $('progresso').parentElement.classList.toggle('neutra', !receitas && !despesas);
   $('progresso').style.width = `${receitas ? mantido : 0}%`;
   $('status').textContent = !receitas && !despesas ? 'Nenhum lançamento neste mês.'
     : !receitas ? 'Você ainda não registrou ganhos neste mês.'
@@ -263,7 +264,7 @@ $('detalhe').addEventListener('change', async (e) => {
 $('tela').onclick = () => $('tela').close();
 
 function abrirResumo(tipo) {
-  const itens = transacoes.filter((t) => t.tipo === tipo && t.data.startsWith(mes));
+  const itens = transacoes.filter((t) => t.data.startsWith(mes) && (tipo === 'aberto' ? emAberto(t) : t.tipo === tipo));
   const total = itens.reduce((s, t) => s + t.centavos, 0);
   const porCategoria = Object.create(null);
   itens.forEach((t) => (porCategoria[t.categoria] = (porCategoria[t.categoria] || 0) + t.centavos));
@@ -277,7 +278,8 @@ function abrirResumo(tipo) {
         <div class="trilho"><i style="width:${pct}%;background:${cor}"></i></div></div></div>`;
     })
     .join('');
-  $('resumoCorpo').innerHTML = `<h3>${tipo === 'receita' ? 'Ganhos' : 'Gastos'} por categoria</h3>
+  const titulo = { receita: 'Ganhos', despesa: 'Gastos', aberto: 'Em aberto' }[tipo];
+  $('resumoCorpo').innerHTML = `<h3>${titulo} por categoria</h3>
     <p class="resumo-total">${reais(total)} em ${$('mesTitulo').textContent}</p>
     ${linhas || '<p class="vazio">Nenhum lançamento neste mês.</p>'}
     <button class="sec cheio" data-fechar>Fechar</button>`;
@@ -285,6 +287,7 @@ function abrirResumo(tipo) {
 }
 $('cardGanhos').onclick = () => abrirResumo('receita');
 $('cardGastos').onclick = () => abrirResumo('despesa');
+$('pendente').onclick = () => abrirResumo('aberto');
 $('resumoCat').addEventListener('click', (e) => {
   if (e.target.closest('[data-fechar]')) $('resumoCat').close();
 });
@@ -506,11 +509,48 @@ $('busca').oninput = (e) => {
 
 $('abrirBackup').onclick = () => $('backup').showModal();
 $('fecharBackup').onclick = () => $('backup').close();
-$('exportar').onclick = () => {
+function baixarBackup(dados, completo = false) {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(transacoes)], { type: 'application/json' }));
-  link.download = `financeiro-${hoje()}.json`;
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(dados)], { type: 'application/json' }));
+  link.download = `financeiro-${completo ? 'completo-' : ''}${hoje()}.json`;
+  document.body.append(link);
   link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+$('exportar').onclick = () => {
+  baixarBackup(transacoes);
+  $('infoBackup').textContent = 'Arquivo gerado apenas com lançamentos, sem fotos.';
+};
+$('exportarCompleto').onclick = async () => {
+  const botao = $('exportarCompleto');
+  botao.disabled = true;
+  $('infoBackup').textContent = 'Preparando comprovantes…';
+  try {
+    const dados = transacoes.map((t) => ({ ...t }));
+    const fotos = {};
+    let faltantes = 0;
+    for (const t of dados) {
+      if (!t.foto) continue;
+      // comprimir() já armazena a imagem como data URL JPEG em Base64.
+      const imagem = await lerFoto(t.id);
+      if (imagem) fotos[t.id] = imagem;
+      else {
+        t.foto = false;
+        faltantes++;
+      }
+    }
+    if (faltantes && !confirm(`${faltantes} comprovante(s) não encontrado(s) neste aparelho. Exportar apenas os disponíveis?`)) {
+      $('infoBackup').textContent = 'Exportação cancelada. Nenhum dado foi alterado.';
+      return;
+    }
+    baixarBackup({ versao: 2, transacoes: dados, fotos }, true);
+    $('infoBackup').textContent = `Arquivo gerado com ${dados.length} lançamento(s) e ${Object.keys(fotos).length} comprovante(s).`;
+  } catch {
+    $('infoBackup').textContent = 'Não foi possível gerar o backup completo. Tente novamente.';
+  } finally {
+    botao.disabled = false;
+  }
 };
 function dataValida(valor) {
   if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor) || valor.startsWith('0000')) return false;
@@ -536,36 +576,115 @@ $('importar').onchange = async (e) => {
   e.target.value = '';
   if (!arquivo) return;
   try {
-    const dados = JSON.parse(await arquivo.text());
+    const conteudo = JSON.parse(await arquivo.text());
+    const simples = Array.isArray(conteudo);
+    const dados = simples ? conteudo : conteudo.transacoes;
+    const fotos = simples ? {} : conteudo.fotos;
+    if (!simples && (conteudo.versao !== 2 || !fotos || typeof fotos !== 'object' || Array.isArray(fotos))) {
+      throw new Error('Formato inválido');
+    }
     if (!Array.isArray(dados) || !dados.every(transacaoValida)
         || new Set(dados.map((t) => t.id)).size !== dados.length) {
       throw new Error('Dados inválidos');
     }
     const ids = new Set(transacoes.map((t) => t.id));
+    const anexos = Object.keys(fotos);
+    if (!simples) {
+      const comFoto = dados.filter((t) => t.foto);
+      if (comFoto.length !== anexos.length) throw new Error('Anexos inconsistentes');
+      for (const t of comFoto) {
+        const src = fotos[t.id];
+        if (typeof src !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(src)) {
+          throw new Error('Comprovante inválido');
+        }
+        const imagem = new Image();
+        imagem.src = src;
+        await imagem.decode();
+      }
+    }
     for (const t of dados) {
       if (t.tipo === 'receita' || t.pago === undefined) t.pago = true;
     }
     const novos = dados.filter((t) => !ids.has(t.id));
-    importacao = { dados, novos };
+    importacao = { dados, novos, fotos, simples };
     $('contagemBackup').textContent = `Mesclar adiciona ${novos.length} lançamento(s) sem alterar os existentes. Substituir troca os ${transacoes.length} atuais pelos ${dados.length} do backup.`;
+    $('contagemBackup').textContent += simples ? ' Arquivo sem fotos. Comprovantes locais serão preservados.'
+      : ` Fotos: ${anexos.length} no arquivo, ${novos.filter((t) => t.foto).length} novas ao mesclar.`;
     $('modoBackup').showModal();
   } catch {
     alert('Backup inválido ou com IDs repetidos. Nenhum lançamento foi alterado.');
   }
 };
-$('modoBackup').onclose = () => { importacao = null; };
+$('modoBackup').onclose = () => {
+  if (!$('modoBackup').open) importacao = null;
+};
 $('cancelarImportacao').onclick = () => $('modoBackup').close();
 $('mesclar').onclick = () => importarBackup(false);
 $('substituir').onclick = () => importarBackup(true);
 
-function importarBackup(substituir) {
+// A última escrita do IndexedDB ainda pode ser abortada se o LocalStorage estiver cheio.
+async function restaurarDados(resultado, itens, fotos) {
+  const json = JSON.stringify(resultado);
+  const anexos = itens.filter((t) => fotos[t.id]);
+  if (!anexos.length) {
+    localStorage.setItem(CHAVE, json);
+    return;
+  }
+  const banco = await abrirBanco();
+  const anterior = localStorage.getItem(CHAVE);
+  await new Promise((resolve, reject) => {
+    const tx = banco.transaction('fotos', 'readwrite');
+    const store = tx.objectStore('fotos');
+    let gravado = false;
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => {
+      try {
+        if (gravado) {
+          if (anterior === null) localStorage.removeItem(CHAVE);
+          else localStorage.setItem(CHAVE, anterior);
+        }
+      } finally {
+        reject(tx.error);
+      }
+    };
+    try {
+      let ultimo;
+      for (const t of anexos) ultimo = store.put(fotos[t.id], t.id);
+      ultimo.onsuccess = () => {
+        try {
+          localStorage.setItem(CHAVE, json);
+          gravado = true;
+        } catch {
+          tx.abort();
+        }
+      };
+    } catch {
+      tx.abort();
+    }
+  });
+}
+
+$('modoBackup').oncancel = (e) => { if ($('mesclar').disabled) e.preventDefault(); };
+async function importarBackup(substituir) {
   if (substituir && !confirm('Substituir todos os lançamentos atuais pelos do backup?')) return;
-  const resultado = substituir ? importacao.dados : transacoes.concat(importacao.novos);
+  const { dados, novos, fotos, simples } = importacao;
+  const itens = substituir ? dados : novos;
+  const resultado = substituir ? dados : transacoes.concat(novos);
+  const botoes = $('modoBackup').querySelectorAll('button');
+  botoes.forEach((b) => { b.disabled = true; });
   try {
-    localStorage.setItem(CHAVE, JSON.stringify(resultado));
+    if (simples) {
+      const locais = new Set(transacoes.filter((t) => t.foto).map((t) => t.id));
+      for (const t of itens) {
+        if (t.foto || locais.has(t.id)) t.foto = Boolean(await lerFoto(t.id));
+      }
+    }
+    await restaurarDados(resultado, itens, fotos);
   } catch {
     alert('Não foi possível salvar o backup. Os lançamentos atuais foram mantidos.');
     return;
+  } finally {
+    botoes.forEach((b) => { b.disabled = false; });
   }
   transacoes = resultado;
   $('modoBackup').close();
@@ -583,13 +702,22 @@ $('compartilhar').onclick = async () => {
 };
 
 (function bannerInstalacao() {
-  const instalado = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  if (instalado) return;
+  const chave = 'meu_financeiro_ocultar_instalacao';
+  const modo = window.matchMedia('(display-mode: standalone)');
+  function atualizar() {
+    $('instalar').hidden = navigator.standalone === true || modo.matches || localStorage.getItem(chave) === '1';
+  }
+  $('fecharDica').onclick = () => {
+    $('instalar').hidden = true;
+    localStorage.setItem(chave, '1');
+  };
+  modo.addEventListener('change', atualizar);
+  window.addEventListener('pageshow', atualizar);
   const emWhatsApp = /WhatsApp/i.test(navigator.userAgent) || !/Safari/i.test(navigator.userAgent);
-  $('instalar').textContent = emWhatsApp
+  $('dicaInstalacao').textContent = emWhatsApp
     ? 'Toque no ícone do Safari (bússola, canto inferior direito) para abrir no navegador.'
     : 'Para instalar: toque em Compartilhar e depois em "Adicionar à Tela de Início".';
-  $('instalar').hidden = false;
+  atualizar();
 })();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js');

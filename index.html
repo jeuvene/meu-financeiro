@@ -27,7 +27,10 @@
   </div>
   <input id="busca" type="search" placeholder="Buscar lançamento...">
 </header>
-<div id="instalar" hidden></div>
+<div id="instalar" hidden>
+  <span id="dicaInstalacao"></span>
+  <button id="fecharDica" aria-label="Fechar aviso de instalação">×</button>
+</div>
 <main>
   <div class="card hero">
     <small>Saldo livre do mês</small>
@@ -45,7 +48,7 @@
       <strong id="despesas" class="neg"></strong>
     </button>
   </div>
-  <div id="pendente" hidden>Em aberto no mês <b id="aberto"></b><small>Já incluído nos gastos</small></div>
+  <button id="pendente" hidden>Em aberto no mês <b id="aberto"></b><small>Já incluído nos gastos</small></button>
   <div id="lista"></div>
 </main>
 
@@ -55,7 +58,7 @@
 <nav>
   <button id="abrirBackup"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Backup</button>
   <button id="novo" aria-label="Novo lançamento"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-  <button id="compartilhar"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 13v8h14v-8"/></svg>WhatsApp</button>
+  <button id="compartilhar" aria-label="Compartilhar link do aplicativo"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 13v8h14v-8"/></svg>Compartilhar</button>
 </nav>
 
 <dialog id="form">
@@ -94,9 +97,11 @@
 </dialog>
 
 <dialog id="backup">
-  <p>O backup contém os lançamentos, mas não as imagens dos comprovantes.</p>
+  <h3>Backup</h3>
+  <p id="infoBackup" role="status">O backup completo inclui as fotos. Para um arquivo menor, exporte só os lançamentos.</p>
   <div class="acoes col">
-    <button id="exportar" class="pri">Exportar backup</button>
+    <button id="exportarCompleto" class="pri">Exportar backup completo (com comprovantes)</button>
+    <button id="exportar" class="sec">Exportar lançamentos (sem fotos)</button>
     <label class="botao sec">Importar backup<input id="importar" type="file" accept="application/json" hidden></label>
     <button id="fecharBackup" class="sec">Fechar</button>
   </div>
