@@ -45,6 +45,7 @@
       <strong id="despesas" class="neg"></strong>
     </button>
   </div>
+  <div id="pendente" hidden>Em aberto no mês <b id="aberto"></b><small>Já incluído nos gastos</small></div>
   <div id="lista"></div>
 </main>
 
@@ -78,6 +79,14 @@
       <div id="formas" class="chips"></div>
       <label class="campo">Descrição (opcional)<input name="descricao" placeholder="Ex: Encomenda tapete, Mercado..."></label>
       <label class="campo">Data<input name="data" type="date" required></label>
+      <fieldset id="pagamento" hidden disabled>
+        <label class="quitacao"><input type="checkbox" id="pago" checked> Já está pago?</label>
+        <label class="campo" id="prazo" hidden>Vencimento (opcional)<input id="vencimento" type="date"></label>
+        <label class="campo" id="parcelamento">Parcelado? (opcional)
+          <input id="parcelas" type="number" min="1" step="1" inputmode="numeric" placeholder="Nº de parcelas">
+        </label>
+        <small id="avisoParcelas"></small>
+      </fieldset>
       <label class="anexo"><svg viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg><span id="anexoTxt">Anexar comprovante</span><input type="file" id="comprovante" accept="image/*" hidden></label>
       <button type="submit" class="salvar">Salvar Lançamento</button>
     </section>
@@ -85,10 +94,20 @@
 </dialog>
 
 <dialog id="backup">
+  <p>O backup contém os lançamentos, mas não as imagens dos comprovantes.</p>
   <div class="acoes col">
     <button id="exportar" class="pri">Exportar backup</button>
     <label class="botao sec">Importar backup<input id="importar" type="file" accept="application/json" hidden></label>
     <button id="fecharBackup" class="sec">Fechar</button>
+  </div>
+</dialog>
+<dialog id="modoBackup">
+  <h3>Importar lançamentos</h3>
+  <p id="contagemBackup"></p>
+  <div class="acoes col">
+    <button class="pri" id="mesclar">Mesclar</button>
+    <button class="sec perigo" id="substituir">Substituir</button>
+    <button class="sec" id="cancelarImportacao">Cancelar</button>
   </div>
 </dialog>
 <dialog id="detalhe"><div id="detalheCorpo"></div></dialog>

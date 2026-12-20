@@ -20,7 +20,7 @@ const FORMAS = {
   despesa: ['Pix', 'Débito', 'Crédito', 'Dinheiro'],
 };
 const iconeCategoria = (nome) => {
-  const [cor, caminho] = CATEGORIAS[nome] || CATEGORIAS.Outros;
+  const [cor, caminho] = Array.isArray(CATEGORIAS[nome]) ? CATEGORIAS[nome] : CATEGORIAS.Outros;
   return `<span class="ico" style="background:${cor}26;color:${cor}"><svg viewBox="0 0 24 24"><path d="${caminho}"/></svg></span>`;
 };
 const CHAVE = 'meu_financeiro_v1';
@@ -130,11 +130,20 @@ function celebrar(tipo, edicao = false) {
   setTimeout(() => (area.innerHTML = ''), 1800);
 }
 
+const emAberto = (t) => t.tipo === 'despesa' && t.pago === false;
+const numeroParcela = (t) => t.totalParcelas ? `Parcela ${t.parcelaAtual}/${t.totalParcelas}` : '';
+
+function selo(t) {
+  if (!emAberto(t)) return '';
+  const atraso = t.vencimento && t.vencimento < hoje();
+  return `<span class="situacao ${atraso ? 'atrasado' : ''}">${atraso ? 'Atrasado' : 'Em aberto'}</span>`;
+}
+
 function htmlItem(t) {
   const receita = t.tipo === 'receita';
   return `<button class="item" data-id="${t.id}">
     ${iconeCategoria(t.categoria)}
-    <span class="meio"><b>${esc(t.descricao || t.categoria)}${t.foto ? CLIPE : ''}</b><small>${esc(t.categoria)}${t.forma ? ` | ${esc(t.forma)}` : ''} | ${receita ? 'Receita' : 'Despesa'}</small></span>
+    <span class="meio"><b>${esc(t.descricao || t.categoria)}${t.foto ? CLIPE : ''}</b><small>${esc(t.categoria)}${t.forma ? ` | ${esc(t.forma)}` : ''} | ${numeroParcela(t) || (receita ? 'Receita' : 'Despesa')}</small>${selo(t)}</span>
     <b class="${receita ? 'pos' : 'neg'}">${reais(receita ? t.centavos : -t.centavos)}</b></button>`;
 }
 
@@ -147,6 +156,9 @@ function render() {
   const soma = (tipo) => doMes.filter((t) => t.tipo === tipo).reduce((s, t) => s + t.centavos, 0);
   const receitas = soma('receita');
   const despesas = soma('despesa');
+  const aberto = doMes.filter(emAberto).reduce((s, t) => s + t.centavos, 0);
+  $('pendente').hidden = !aberto;
+  $('aberto').textContent = reais(aberto);
   contar($('receitas'), receitas);
   contar($('despesas'), despesas);
   contar($('saldo'), receitas - despesas);
@@ -186,8 +198,12 @@ async function abrirDetalhe(id) {
       <div><dt>Tipo</dt><dd>${receita ? 'Receita' : 'Despesa'}</dd></div>
       <div><dt>Forma</dt><dd>${esc(t.forma || '-')}</dd></div>
       <div><dt>Data</dt><dd>${dataBr(t.data)}</dd></div>
+      ${t.totalParcelas ? `<div><dt>Parcelamento</dt><dd>${numeroParcela(t)}</dd></div>` : ''}
+      ${!receita ? `<div><dt>Situação</dt><dd>${selo(t) || 'Paga'}</dd></div>` : ''}
+      ${t.vencimento ? `<div><dt>Vencimento</dt><dd>${dataBr(t.vencimento)}</dd></div>` : ''}
     </dl>
     <div id="detFoto"></div>
+    ${emAberto(t) ? '<button class="pri cheio" data-acao="pagar">Marcar como paga</button>' : ''}
     <div class="acoes"><button class="sec" data-acao="editar">Editar</button><button class="sec perigo" data-acao="excluir">Excluir</button></div>
     <button class="sec cheio" data-acao="fechar">Fechar</button>`;
   if (!$('detalhe').open) $('detalhe').showModal();
@@ -217,6 +233,12 @@ $('detalhe').addEventListener('click', (e) => {
   if (!t || !acao) return;
   if (acao === 'fechar') $('detalhe').close();
   if (acao === 'editar') editar(t);
+  if (acao === 'pagar' && emAberto(t)) {
+    t.pago = true;
+    salvar();
+    render();
+    abrirDetalhe(t.id);
+  }
   if (acao === 'excluir') excluir(t);
   if (acao === 'ampliar') {
     $('telaImg').src = $('detFoto').querySelector('img').src;
@@ -243,7 +265,7 @@ $('tela').onclick = () => $('tela').close();
 function abrirResumo(tipo) {
   const itens = transacoes.filter((t) => t.tipo === tipo && t.data.startsWith(mes));
   const total = itens.reduce((s, t) => s + t.centavos, 0);
-  const porCategoria = {};
+  const porCategoria = Object.create(null);
   itens.forEach((t) => (porCategoria[t.categoria] = (porCategoria[t.categoria] || 0) + t.centavos));
   const linhas = Object.entries(porCategoria)
     .sort((a, b) => b[1] - a[1])
@@ -303,8 +325,10 @@ function editar(t) {
   const f = formulario.elements;
   f.forma.value = t.forma || FORMAS[t.tipo][0];
   campoValor.value = reais(t.centavos);
-  f.descricao.value = t.descricao;
+  f.descricao.value = t.descricao || '';
   f.data.value = t.data;
+  $('pago').checked = !emAberto(t);
+  $('vencimento').value = t.vencimento || '';
   atualizarAnexo();
   $('detalhe').close();
   $('form').showModal();
@@ -316,7 +340,20 @@ campoValor.addEventListener('input', () => {
   campoValor.value = reais(centavosDigitados());
 });
 
+function atualizarPagamento() {
+  const despesa = passo.tipo === 'despesa';
+  $('pagamento').hidden = $('pagamento').disabled = !despesa;
+  $('prazo').hidden = $('vencimento').disabled = $('pago').checked;
+  const individual = Boolean(editando?.totalParcelas);
+  $('parcelamento').hidden = $('parcelas').disabled = individual;
+  $('avisoParcelas').textContent = individual
+    ? `${numeroParcela(editando)}. A edição altera apenas esta parcela.`
+    : 'Informe o valor total da compra. Só a primeira parcela usa o pagamento e o comprovante informados. As demais ficam em aberto.';
+}
+$('pago').onchange = atualizarPagamento;
+
 function irParaEtapa(n) {
+  if (n === 3) atualizarPagamento();
   document.querySelectorAll('.etapa').forEach((s) => (s.hidden = Number(s.dataset.etapa) !== n));
   if (n === 3) campoValor.focus();
 }
@@ -367,16 +404,37 @@ $('novo').onclick = () => {
   $('form').showModal();
 };
 $('cancelar').onclick = () => $('form').close();
+// Calcula sempre a partir da data original: 31/01 → 28/02 → 31/03.
+function somarMeses(iso, meses) {
+  const data = new Date(iso + 'T00:00:00Z');
+  const dia = data.getUTCDate();
+  data.setUTCMonth(data.getUTCMonth() + meses + 1, 0);
+  data.setUTCDate(Math.min(dia, data.getUTCDate()));
+  return data.toISOString().slice(0, 10);
+}
+
 formulario.addEventListener('submit', (e) => {
+  e.preventDefault();
   const centavos = centavosDigitados();
   if (!centavos) {
-    e.preventDefault();
     campoValor.focus();
     return;
   }
   const f = formulario.elements;
-  gravar({
-    id: editando?.id ?? Date.now(),
+  const despesa = passo.tipo === 'despesa';
+  const quantidade = despesa && !editando?.totalParcelas ? Number($('parcelas').value || 1) : 1;
+  if (!inteiroPositivo(quantidade) || quantidade > centavos) {
+    alert('Cada parcela precisa ter pelo menos R$ 0,01.');
+    return;
+  }
+  const datas = [f.data.value];
+  if (despesa && $('vencimento').value) datas.push($('vencimento').value);
+  if (datas.some((iso) => !dataValida(iso) || quantidade > (9999 - Number(iso.slice(0, 4))) * 12 + 13 - Number(iso.slice(5, 7)))) {
+    alert('Confira as datas. A última parcela deve ficar dentro do ano 9999.');
+    return;
+  }
+  const registro = {
+    ...editando,
     tipo: passo.tipo,
     centavos,
     categoria: passo.categoria,
@@ -384,22 +442,56 @@ formulario.addEventListener('submit', (e) => {
     descricao: f.descricao.value.trim(),
     data: f.data.value,
     foto: Boolean(fotoNova || editando?.foto),
-  }, fotoNova, editando);
+    pago: !despesa || $('pago').checked,
+  };
+  if (despesa && $('vencimento').value) registro.vencimento = $('vencimento').value;
+  else delete registro.vencimento;
+  if (!despesa) {
+    delete registro.parcelaAtual;
+    delete registro.totalParcelas;
+  }
+  gravar(registro, fotoNova, editando, quantidade);
 });
 
-async function gravar(registro, foto, anterior) {
+async function gravar(registro, foto, anterior, quantidade) {
+  const usados = new Set(transacoes.map((t) => t.id));
+  let proximo = Date.now();
+  const registros = Array.from({ length: quantidade }, (_, i) => {
+    while (usados.has(proximo)) proximo++;
+    const id = !i && anterior ? anterior.id : proximo++;
+    if (quantidade === 1) return { ...registro, id };
+    const item = {
+      ...registro, id, parcelaAtual: i + 1, totalParcelas: quantidade,
+      centavos: Math.floor(registro.centavos / quantidade) + (i < registro.centavos % quantidade ? 1 : 0),
+      data: somarMeses(registro.data, i),
+      pago: i === 0 && registro.pago,
+      foto: i === 0 && registro.foto,
+    };
+    if (registro.vencimento) item.vencimento = somarMeses(registro.vencimento, i);
+    return item;
+  });
+  registro = registros[0];
+  const resultado = transacoes.slice();
+  const indice = resultado.findIndex((t) => t.id === registro.id);
+  if (indice >= 0) resultado.splice(indice, 1);
+  for (const item of registros) resultado.push(item);
+  try {
+    localStorage.setItem(CHAVE, JSON.stringify(resultado));
+  } catch {
+    alert('Não foi possível salvar. Verifique o espaço disponível no navegador.');
+    return;
+  }
+  transacoes = resultado;
+  $('form').close();
   if (foto) {
     try {
       await salvarFoto(registro.id, foto);
     } catch {
       registro.foto = Boolean(anterior?.foto);
+      salvar();
       alert('Não foi possível guardar o comprovante.');
     }
   }
-  const indice = transacoes.findIndex((t) => t.id === registro.id);
-  if (indice >= 0) transacoes[indice] = registro;
-  else transacoes.push(registro);
-  salvar();
   mes = registro.data.slice(0, 7);
   render();
   celebrar(registro.tipo, Boolean(anterior));
@@ -420,19 +512,66 @@ $('exportar').onclick = () => {
   link.download = `financeiro-${hoje()}.json`;
   link.click();
 };
+function dataValida(valor) {
+  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor) || valor.startsWith('0000')) return false;
+  const data = new Date(valor + 'T00:00:00Z');
+  return Number.isFinite(data.getTime()) && data.toISOString().startsWith(valor);
+}
+
+const inteiroPositivo = (n) => Number.isSafeInteger(n) && n > 0;
+function transacaoValida(t) {
+  return t && inteiroPositivo(t.id) && ['receita', 'despesa'].includes(t.tipo)
+    && inteiroPositivo(t.centavos) && dataValida(t.data)
+    && typeof t.categoria === 'string' && t.categoria.trim()
+    && ['descricao', 'forma'].every((k) => t[k] === undefined || typeof t[k] === 'string')
+    && ['foto', 'pago'].every((k) => t[k] === undefined || typeof t[k] === 'boolean')
+    && (t.vencimento === undefined || t.vencimento === '' || dataValida(t.vencimento))
+    && ((t.parcelaAtual === undefined && t.totalParcelas === undefined)
+      || (inteiroPositivo(t.parcelaAtual) && inteiroPositivo(t.totalParcelas) && t.parcelaAtual <= t.totalParcelas));
+}
+
+let importacao = null;
 $('importar').onchange = async (e) => {
-  try {
-    const dados = JSON.parse(await e.target.files[0].text());
-    if (!Array.isArray(dados) || !confirm('Substituir os dados atuais pelo backup?')) return;
-    transacoes = dados;
-    salvar();
-    render();
-    $('backup').close();
-  } catch {
-    alert('Arquivo de backup inválido.');
-  }
+  const arquivo = e.target.files[0];
   e.target.value = '';
+  if (!arquivo) return;
+  try {
+    const dados = JSON.parse(await arquivo.text());
+    if (!Array.isArray(dados) || !dados.every(transacaoValida)
+        || new Set(dados.map((t) => t.id)).size !== dados.length) {
+      throw new Error('Dados inválidos');
+    }
+    const ids = new Set(transacoes.map((t) => t.id));
+    for (const t of dados) {
+      if (t.tipo === 'receita' || t.pago === undefined) t.pago = true;
+    }
+    const novos = dados.filter((t) => !ids.has(t.id));
+    importacao = { dados, novos };
+    $('contagemBackup').textContent = `Mesclar adiciona ${novos.length} lançamento(s) sem alterar os existentes. Substituir troca os ${transacoes.length} atuais pelos ${dados.length} do backup.`;
+    $('modoBackup').showModal();
+  } catch {
+    alert('Backup inválido ou com IDs repetidos. Nenhum lançamento foi alterado.');
+  }
 };
+$('modoBackup').onclose = () => { importacao = null; };
+$('cancelarImportacao').onclick = () => $('modoBackup').close();
+$('mesclar').onclick = () => importarBackup(false);
+$('substituir').onclick = () => importarBackup(true);
+
+function importarBackup(substituir) {
+  if (substituir && !confirm('Substituir todos os lançamentos atuais pelos do backup?')) return;
+  const resultado = substituir ? importacao.dados : transacoes.concat(importacao.novos);
+  try {
+    localStorage.setItem(CHAVE, JSON.stringify(resultado));
+  } catch {
+    alert('Não foi possível salvar o backup. Os lançamentos atuais foram mantidos.');
+    return;
+  }
+  transacoes = resultado;
+  $('modoBackup').close();
+  $('backup').close();
+  render();
+}
 
 $('compartilhar').onclick = async () => {
   const url = location.href.split('#')[0];
